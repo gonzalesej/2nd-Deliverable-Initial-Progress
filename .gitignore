@@ -1,0 +1,13 @@
+# Compiled output
+out/
+bin/
+*.class
+
+# Cafe data created when the program runs (users, menu, orders, logs).
+# Delete the "data" folder to start again with fresh sample data.
+data/
+
+# Editors
+.idea/
+*.iml
+.vscode/
