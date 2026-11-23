@@ -85,10 +85,27 @@ public class DashboardFrame extends JFrame {
         if (user.getRole() == Role.STAFF) {
             return new StaffOrderPanel(service);
         }
-        // Stage 1: only the Cafe Staff screen exists. Manager and Admin screens come in stage 2.
-        JPanel soon = new JPanel(new GridBagLayout());
-        soon.add(new JLabel("The " + user.getRole().getLabel() + " screens are coming in stage 2."));
-        return soon;
+        // manager and admin see tabs
+        JTabbedPane tabs = new JTabbedPane();
+        if (user.getRole() == Role.MANAGER) {
+            // the tabs for the manager
+            tabs.addTab("Dashboard", new ManagerDashboardPanel(service));
+            tabs.addTab("Transactions", new TransactionPanel(service));
+            tabs.addTab("Menu Editor", new MenuEditorPanel(service));
+        } else {
+            // the tabs for the admin
+            tabs.addTab("User Accounts", new UserAccountsPanel(service));
+            tabs.addTab("System Logs", new SystemLogsPanel(service));
+            tabs.addTab("Settings", new SettingsPanel(service));
+        }
+        // reload a screen's data each time its tab is opened
+        tabs.addChangeListener(e -> {
+            Component selected = tabs.getSelectedComponent();
+            if (selected instanceof Refreshable) {
+                ((Refreshable) selected).refresh();
+            }
+        });
+        return tabs;
     }
 
     // update the shift label and the clock label (runs every second)
