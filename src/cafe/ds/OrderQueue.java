@@ -3,56 +3,96 @@ package cafe.ds;
 import cafe.model.Order;
 
 import java.util.ArrayList;
-import java.util.LinkedList;
 import java.util.List;
-import java.util.Queue;
 
-// This class is a queue for the waiting orders.
-// Queue means first in, first out (the oldest order goes first).
+// Queue (FIFO) for waiting orders, built on linked nodes.
 public class OrderQueue {
-    // this is where we keep the waiting orders
-    private final Queue<Order> queue = new LinkedList<>();
+    private static class Node {
+        Order order;
+        Node next;
 
-    // add a new order at the back of the queue
+        Node(Order order) {
+            this.order = order;
+        }
+    }
+
+    private Node front; // dequeue from here
+    private Node rear;  // enqueue here
+    private int size = 0;
+
     public void enqueue(Order order) {
-        queue.add(order);
+        Node node = new Node(order);
+        if (rear == null) {
+            front = node;
+        } else {
+            rear.next = node;
+        }
+        rear = node;
+        size++;
     }
 
-    // take out the first order and return it
-    // if the queue is empty it returns null
     public Order dequeue() {
-        return queue.poll();
+        if (front == null) {
+            return null;
+        }
+        Order order = front.order;
+        front = front.next;
+        if (front == null) {
+            rear = null;
+        }
+        size--;
+        return order;
     }
 
-    // look at the first order but do not remove it
     public Order peek() {
-        return queue.peek();
+        return front == null ? null : front.order;
     }
 
-    // remove one specific order from the queue
-    // we use this when a waiting order is cancelled
+    // used when a waiting order is cancelled
     public boolean remove(Order order) {
-        return queue.remove(order);
+        Node prev = null;
+        Node current = front;
+        while (current != null) {
+            if (current.order.equals(order)) {
+                if (prev == null) {
+                    front = current.next;
+                } else {
+                    prev.next = current.next;
+                }
+                if (current == rear) {
+                    rear = prev;
+                }
+                size--;
+                return true;
+            }
+            prev = current;
+            current = current.next;
+        }
+        return false;
     }
 
-    // check if there are no orders in the queue
     public boolean isEmpty() {
-        return queue.isEmpty();
+        return size == 0;
     }
 
-    // get how many orders are in the queue
     public int size() {
-        return queue.size();
+        return size;
     }
 
-    // remove all the orders
     public void clear() {
-        queue.clear();
+        front = null;
+        rear = null;
+        size = 0;
     }
 
-    // make a copy of the orders as a list (first order first)
-    // we make a new list so the real queue does not change
+    // first order first, same order as before
     public List<Order> toList() {
-        return new ArrayList<>(queue);
+        List<Order> list = new ArrayList<>();
+        Node current = front;
+        while (current != null) {
+            list.add(current.order);
+            current = current.next;
+        }
+        return list;
     }
 }

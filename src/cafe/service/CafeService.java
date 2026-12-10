@@ -1,5 +1,6 @@
 package cafe.service;
 
+import cafe.ds.MenuSorter;
 import cafe.ds.OrderHistoryStack;
 import cafe.ds.OrderQueue;
 import cafe.model.ActionLog;
@@ -58,14 +59,7 @@ public class CafeService {
     // if there is no data yet, we make the sample data
     public CafeService(Path dataDir) {
         this.storage = new CafeStorage(dataDir);
-        if (storage.hasData()) {
-            load();
-        } else {
-            SampleData.populate(this);
-            logs.sort(Comparator.comparing(ActionLog::getTimestamp));
-            rebuildStructures();
-            saveEverything();
-        }
+        load();
     }
 
     // check the username and password and log the user in
@@ -170,9 +164,11 @@ public class CafeService {
         log("PASSWORD_RESET", "Reset password for " + target.getUsername());
     }
 
-    // get a copy of the menu list
+    // get a copy of the menu list, cheapest first
     public List<MenuItem> getMenu() {
-        return new ArrayList<>(menu);
+        List<MenuItem> list = new ArrayList<>(menu);
+        MenuSorter.sortByPrice(list);
+        return list;
     }
 
     // find a menu item by its name (returns null if not found)
@@ -417,6 +413,7 @@ public class CafeService {
         if (users.isEmpty()) {
             users.add(new User("U-001", "admin", PasswordUtil.hash("admin", "admin123"),
                     "Admin User", Role.ADMIN, true));
+            storage.saveUsers(users);
         }
         // find the biggest order id so the next one is bigger
         for (Order order : allOrders) {

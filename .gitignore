@@ -12,3 +12,6 @@ data/
 .idea/
 *.iml
 .vscode/
+
+# Database password
+db.properties

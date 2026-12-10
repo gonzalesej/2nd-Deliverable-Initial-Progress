@@ -12,6 +12,9 @@ import cafe.model.User;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,50 +37,80 @@ final class CafeStorage {
 
     // ---------- users ----------
 
-    // save all the users to users.txt
+    // save all the users to the database
     void saveUsers(List<User> users) {
-        List<String[]> rows = new ArrayList<>();
-        for (User u : users) {
-            rows.add(new String[]{u.getUserId(), u.getUsername(), u.getPasswordHash(), u.getFullName(),
-                    u.getRole().name(), String.valueOf(u.isEnabled())});
+        String sql = "REPLACE INTO users VALUES (?, ?, ?, ?, ?, ?)";
+        try (Connection c = Database.connect();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            for (User u : users) {
+                ps.setString(1, u.getUserId());
+                ps.setString(2, u.getUsername());
+                ps.setString(3, u.getPasswordHash());
+                ps.setString(4, u.getFullName());
+                ps.setString(5, u.getRole().name());
+                ps.setBoolean(6, u.isEnabled());
+                ps.executeUpdate();
+            }
+        } catch (Exception e) {
+            System.out.println("Could not save users: " + e.getMessage());
         }
-        save("users.txt", rows);
     }
 
-    // read the users from users.txt
+    // read the users from the database
     List<User> loadUsers() {
         List<User> out = new ArrayList<>();
-        for (String[] r : load("users.txt")) {
-            try {
-                out.add(new User(r[0], r[1], r[2], r[3], Role.valueOf(r[4]), Boolean.parseBoolean(r[5])));
-            } catch (RuntimeException e) {
-                // skip a damaged line
+        try (Connection c = Database.connect();
+             PreparedStatement ps = c.prepareStatement("SELECT * FROM users");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                out.add(new User(rs.getString("user_id"), rs.getString("username"),
+                        rs.getString("password_hash"), rs.getString("full_name"),
+                        Role.valueOf(rs.getString("role")), rs.getBoolean("enabled")));
             }
+        } catch (Exception e) {
+            // stop here, so the saved accounts are not overwritten
+            throw new RuntimeException("Could not load users", e);
         }
         return out;
     }
 
     // ---------- menu ----------
 
-    // save all the menu items to menu.txt
+    // save all the menu items to the database
     void saveMenu(List<MenuItem> menu) {
-        List<String[]> rows = new ArrayList<>();
-        for (MenuItem m : menu) {
-            rows.add(new String[]{String.valueOf(m.getId()), m.getName(), m.getCategory().name(),
-                    String.valueOf(m.getPrice())});
+        String sql = "INSERT INTO menu_items VALUES (?, ?, ?, ?)";
+        try (Connection c = Database.connect()) {
+            // save everything together, so nothing is lost if it fails
+            c.setAutoCommit(false);
+            // clear the table first, so deleted items are removed too
+            c.prepareStatement("DELETE FROM menu_items").executeUpdate();
+            PreparedStatement ps = c.prepareStatement(sql);
+            for (MenuItem m : menu) {
+                ps.setInt(1, m.getId());
+                ps.setString(2, m.getName());
+                ps.setString(3, m.getCategory().name());
+                ps.setDouble(4, m.getPrice());
+                ps.executeUpdate();
+            }
+            c.commit();
+        } catch (Exception e) {
+            System.out.println("Could not save menu: " + e.getMessage());
         }
-        save("menu.txt", rows);
     }
 
-    // read the menu items from menu.txt
+    // read the menu items from the database
     List<MenuItem> loadMenu() {
         List<MenuItem> out = new ArrayList<>();
-        for (String[] r : load("menu.txt")) {
-            try {
-                out.add(new MenuItem(Integer.parseInt(r[0]), r[1], Category.valueOf(r[2]), Double.parseDouble(r[3])));
-            } catch (RuntimeException e) {
-                // skip a damaged line
+        try (Connection c = Database.connect();
+             PreparedStatement ps = c.prepareStatement("SELECT * FROM menu_items ORDER BY id");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                out.add(new MenuItem(rs.getInt("id"), rs.getString("name"),
+                        Category.valueOf(rs.getString("category")), rs.getDouble("price")));
             }
+        } catch (Exception e) {
+            // stop here, so the saved menu is not overwritten
+            throw new RuntimeException("Could not load menu", e);
         }
         return out;
     }
