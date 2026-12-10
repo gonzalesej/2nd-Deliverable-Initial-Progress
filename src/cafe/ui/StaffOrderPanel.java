@@ -194,7 +194,7 @@ class StaffOrderPanel extends JPanel implements Refreshable {
 
         // the cancel and enqueue buttons
         JButton cancel = new JButton("CANCEL");
-        JButton enqueue = new JButton("ENQUEUE");
+        JButton enqueue = new JButton("CHECKOUT");
         enqueue.setFont(enqueue.getFont().deriveFont(Font.BOLD));
         cancel.addActionListener(e -> clearOrder());
         enqueue.addActionListener(e -> enqueueOrder());
@@ -321,7 +321,7 @@ class StaffOrderPanel extends JPanel implements Refreshable {
         section.add(new JScrollPane(queueTable), BorderLayout.CENTER);
 
         // the buttons under the table
-        JButton dequeue = new JButton("DEQUEUE NEXT");
+        JButton dequeue = new JButton("PREPARING");
         JButton complete = new JButton("MARK COMPLETE");
         JButton cancel = new JButton("CANCEL ORDER");
         dequeue.addActionListener(e -> dequeueNext());
@@ -429,7 +429,7 @@ class StaffOrderPanel extends JPanel implements Refreshable {
         Theme.setColumnWidths(doneTable, 70, 120, 90, 90);
         section.add(new JScrollPane(doneTable), BorderLayout.CENTER);
 
-        JButton undo = new JButton("UNDO LAST (POP)");
+        JButton undo = new JButton("UNDO LAST");
         undo.addActionListener(e -> undoLast());
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         buttons.add(undo);
