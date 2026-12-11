@@ -12,6 +12,7 @@ import cafe.model.Order;
 import cafe.model.OrderLine;
 import cafe.model.OrderStatus;
 import cafe.model.Role;
+import cafe.model.SalesRangeReport;
 import cafe.model.User;
 
 import java.io.File;
@@ -367,6 +368,11 @@ public class CafeService {
     // make the sales report for one date
     public DailySalesReport generateDailyReport(LocalDate date) {
         return DailySalesReport.build(date, allOrders);
+    }
+
+    // make the sales report from one date to another date (both dates are included)
+    public SalesRangeReport generateRangeReport(LocalDate from, LocalDate to) {
+        return SalesRangeReport.build(from, to, allOrders);
     }
 
     // get the cafe settings

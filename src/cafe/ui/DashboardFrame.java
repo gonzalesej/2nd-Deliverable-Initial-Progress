@@ -90,6 +90,7 @@ public class DashboardFrame extends JFrame {
         if (user.getRole() == Role.MANAGER) {
             // the tabs for the manager
             tabs.addTab("Dashboard", new ManagerDashboardPanel(service));
+            tabs.addTab("Sales Report", new SalesReportPanel(service));
             tabs.addTab("Transactions", new TransactionPanel(service));
             tabs.addTab("Menu Editor", new MenuEditorPanel(service));
         } else {

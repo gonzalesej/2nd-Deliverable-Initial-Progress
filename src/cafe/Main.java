@@ -26,4 +26,4 @@ public class Main {
             new LoginFrame(service).setVisible(true);
         });
     }
-}
+}   
