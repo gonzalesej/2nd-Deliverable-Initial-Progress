@@ -14,7 +14,12 @@ import cafe.model.OrderStatus;
 import cafe.model.Role;
 import cafe.model.User;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -181,24 +186,58 @@ public class CafeService {
         return null;
     }
 
-    // add a new item to the menu
+    // add a new item to the menu (without a picture)
     public MenuItem addMenuItem(String name, Category category, double price) {
+        return addMenuItem(name, category, price, null);
+    }
+
+    // add a new item to the menu, imagePath can be null if there is no picture
+    public MenuItem addMenuItem(String name, Category category, double price, String imagePath) {
         String n = clean(name);
         validateMenuItem(n, category, price, null);
         MenuItem item = new MenuItem(nextMenuId++, n, category, price);
+        item.setImagePath(imagePath);
         menu.add(item);
         storage.saveMenu(menu);
         log("MENU_ADD", "Added menu item " + n + " (" + money(price) + ")");
         return item;
     }
 
-    // change the name, category, and price of a menu item
+    // change the name, category, and price of a menu item (the picture stays the same)
     public void updateMenuItem(MenuItem item, String name, Category category, double price) {
+        updateMenuItem(item, name, category, price, item.getImagePath());
+    }
+
+    // change the name, category, price, and picture of a menu item
+    // imagePath can be null to remove the picture
+    public void updateMenuItem(MenuItem item, String name, Category category, double price, String imagePath) {
         String n = clean(name);
         validateMenuItem(n, category, price, item);
         item.update(n, category, price);
+        item.setImagePath(imagePath);
         storage.saveMenu(menu);
         log("MENU_UPDATE", "Updated menu item " + n + " (" + money(price) + ")");
+    }
+
+    // copy a picture the manager chose into the app's "images/menu" folder
+    // we keep our own copy, so the picture still works if the original file is moved or deleted
+    // it gives back the new path, for example "images/menu/1733900000000_espresso.png"
+    public String saveMenuPicture(File source) {
+        if (source == null || !source.isFile()) {
+            throw new IllegalArgumentException("Please choose a picture file.");
+        }
+        try {
+            Path folder = Paths.get("images", "menu");
+            Files.createDirectories(folder);
+            // add the time to the name, so two pictures with the same name do not replace each other
+            String safeName = source.getName().replaceAll("[^A-Za-z0-9._-]", "_");
+            Path target = folder.resolve(System.currentTimeMillis() + "_" + safeName);
+            Files.copy(source.toPath(), target, StandardCopyOption.REPLACE_EXISTING);
+            // save the path with "/" so it works on every computer
+            return "images/menu/" + target.getFileName();
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Could not save the picture: " + e.getMessage());
+        }
     }
 
     // remove an item from the menu

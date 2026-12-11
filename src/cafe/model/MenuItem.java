@@ -1,7 +1,7 @@
 package cafe.model;
 
 // This class is one item in the menu.
-// It has an id, a name, a category, and a price.
+// It has an id, a name, a category, a price, and an optional picture.
 public class MenuItem {
     // the id of the item (it cannot change)
     private final int id;
@@ -11,6 +11,9 @@ public class MenuItem {
     private Category category;
     // the price of the item
     private double price;
+    // where the picture file is saved, for example "images/menu/espresso.png"
+    // it is null when the item has no picture (then the card shows the letters instead)
+    private String imagePath;
 
     // make a new menu item with all the info
     public MenuItem(int id, String name, Category category, double price) {
@@ -38,6 +41,21 @@ public class MenuItem {
     // get the price
     public double getPrice() {
         return price;
+    }
+
+    // get the picture path (null if there is no picture)
+    public String getImagePath() {
+        return imagePath;
+    }
+
+    // change the picture path (use null to remove the picture)
+    public void setImagePath(String imagePath) {
+        this.imagePath = (imagePath == null || imagePath.trim().isEmpty()) ? null : imagePath.trim();
+    }
+
+    // check if this item has a picture
+    public boolean hasImage() {
+        return imagePath != null;
     }
 
     // change the name, category, and price of the item

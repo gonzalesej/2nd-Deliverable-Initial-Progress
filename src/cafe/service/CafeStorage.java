@@ -15,6 +15,8 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,8 +80,10 @@ final class CafeStorage {
 
     // save all the menu items to the database
     void saveMenu(List<MenuItem> menu) {
-        String sql = "INSERT INTO menu_items VALUES (?, ?, ?, ?)";
+        String sql = "INSERT INTO menu_items (id, name, category, price, image_path) VALUES (?, ?, ?, ?, ?)";
         try (Connection c = Database.connect()) {
+            // make sure the table has the picture column (only adds it the first time)
+            addImageColumnIfMissing(c);
             // save everything together, so nothing is lost if it fails
             c.setAutoCommit(false);
             // clear the table first, so deleted items are removed too
@@ -90,29 +94,52 @@ final class CafeStorage {
                 ps.setString(2, m.getName());
                 ps.setString(3, m.getCategory().name());
                 ps.setDouble(4, m.getPrice());
+                ps.setString(5, m.getImagePath()); // null when there is no picture
                 ps.executeUpdate();
             }
             c.commit();
         } catch (Exception e) {
             System.out.println("Could not save menu: " + e.getMessage());
+            // tell the screen too, so the manager knows the change was not saved in the database
+            throw new IllegalStateException("Could not save the menu to the database: " + e.getMessage(), e);
         }
     }
 
     // read the menu items from the database
     List<MenuItem> loadMenu() {
         List<MenuItem> out = new ArrayList<>();
-        try (Connection c = Database.connect();
-             PreparedStatement ps = c.prepareStatement("SELECT * FROM menu_items ORDER BY id");
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                out.add(new MenuItem(rs.getInt("id"), rs.getString("name"),
-                        Category.valueOf(rs.getString("category")), rs.getDouble("price")));
+        try (Connection c = Database.connect()) {
+            // make sure the table has the picture column (only adds it the first time)
+            addImageColumnIfMissing(c);
+            try (PreparedStatement ps = c.prepareStatement("SELECT * FROM menu_items ORDER BY id");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    MenuItem item = new MenuItem(rs.getInt("id"), rs.getString("name"),
+                            Category.valueOf(rs.getString("category")), rs.getDouble("price"));
+                    item.setImagePath(rs.getString("image_path"));
+                    out.add(item);
+                }
             }
         } catch (Exception e) {
             // stop here, so the saved menu is not overwritten
             throw new RuntimeException("Could not load menu", e);
         }
         return out;
+    }
+
+    // add the "image_path" column to the menu_items table if it is not there yet
+    // (old databases were made before pictures existed, so we add it for them automatically)
+    private static void addImageColumnIfMissing(Connection c) throws SQLException {
+        // try to read the column, if it works the column is already there
+        try (Statement st = c.createStatement()) {
+            st.executeQuery("SELECT image_path FROM menu_items LIMIT 1").close();
+            return;
+        } catch (SQLException missing) {
+            // the column is not there yet, so we add it below
+        }
+        try (Statement st = c.createStatement()) {
+            st.executeUpdate("ALTER TABLE menu_items ADD COLUMN image_path VARCHAR(255) NULL");
+        }
     }
 
     // ---------- orders (an "O" row for the order, then one "L" row per item line) ----------
