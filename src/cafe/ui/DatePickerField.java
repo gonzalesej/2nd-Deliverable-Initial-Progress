@@ -37,6 +37,8 @@ class DatePickerField extends JPanel {
     private LocalDate date;
     // the month that the calendar is showing now
     private YearMonth shownMonth;
+    // the code that runs when the chosen date changes (can be null)
+    private Runnable changeListener;
 
     // make the date picker with a starting date
     DatePickerField(LocalDate start) {
@@ -61,10 +63,19 @@ class DatePickerField extends JPanel {
         return date;
     }
 
-    // put a date in the box
+    // run this code every time the chosen date changes
+    void onChange(Runnable listener) {
+        this.changeListener = listener;
+    }
+
+    // put a date in the box (it runs the change code only if the date is different)
     void setDate(LocalDate newDate) {
+        boolean changed = date != null && !date.equals(newDate);
         date = newDate;
         field.setText(newDate.format(SHOWN));
+        if (changed && changeListener != null) {
+            changeListener.run();
+        }
     }
 
     // read the text in the box, if it is wrong we go back to the last good date
@@ -72,8 +83,7 @@ class DatePickerField extends JPanel {
         String text = field.getText().trim();
         for (DateTimeFormatter format : ACCEPTED) {
             try {
-                date = LocalDate.parse(text, format);
-                field.setText(date.format(SHOWN));
+                setDate(LocalDate.parse(text, format));
                 return;
             } catch (DateTimeParseException ignored) {
                 // try the next format

@@ -50,8 +50,12 @@ public class DailySalesReport {
     private final LocalDate date;
     // how many orders were completed
     private int orderCount;
-    // the total money of all orders
+    // the total money of all orders (after the refunds are taken out)
     private double totalSales;
+    // how many refunds were given on this date
+    private int refundCount;
+    // the money that was refunded on this date
+    private double refundTotal;
     // the money made in each hour (24 hours in a day)
     private final double[] hourlyRevenue = new double[24];
     // the list of items sold
@@ -88,7 +92,28 @@ public class DailySalesReport {
             }
         }
 
+        // take out the refunds that were given on this date (they can be for orders of older dates too)
+        // the hourly chart keeps the sales before the refunds, so it never goes below zero
+        for (Order order : orders) {
+            for (Refund refund : order.getRefunds()) {
+                if (!refund.getRefundedAt().toLocalDate().equals(date)) {
+                    continue;
+                }
+                report.refundCount++;
+                report.refundTotal += refund.getTotal();
+                report.totalSales -= refund.getTotal();
+                for (Refund.Line refunded : refund.getLines()) {
+                    OrderLine original = order.findLine(refunded.getItemName());
+                    double beforeTax = original == null ? 0 : original.getUnitPrice() * refunded.getQuantity();
+                    byName.computeIfAbsent(refunded.getItemName(), ItemSales::new)
+                            .add(-refunded.getQuantity(), -beforeTax);
+                }
+            }
+        }
+
         report.items.addAll(byName.values());
+        // hide the items that were sold and refunded fully on the same date
+        report.items.removeIf(i -> i.quantity == 0 && Math.abs(i.amount) < 0.005);
         // sort the items: most sold first, if same then by name
         report.items.sort((a, b) -> a.quantity != b.quantity
                 ? Integer.compare(b.quantity, a.quantity)
@@ -111,7 +136,17 @@ public class DailySalesReport {
         return totalSales;
     }
 
-    // get the money made per hour
+    // get how many refunds were given
+    public int getRefundCount() {
+        return refundCount;
+    }
+
+    // get the money that was refunded
+    public double getRefundTotal() {
+        return refundTotal;
+    }
+
+    // get the money made per hour (before the refunds)
     public double[] getHourlyRevenue() {
         return hourlyRevenue;
     }

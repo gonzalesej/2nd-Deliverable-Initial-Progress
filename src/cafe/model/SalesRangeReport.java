@@ -17,8 +17,10 @@ public class SalesRangeReport {
         private final LocalDate date;
         // how many orders were completed on this day
         private int orderCount;
-        // the money made on this day
+        // the money made on this day (before the refunds)
         private double amount;
+        // the money that was refunded on this day
+        private double refunded;
 
         // make the sales of a day
         DaySales(LocalDate date) {
@@ -35,9 +37,19 @@ public class SalesRangeReport {
             return orderCount;
         }
 
-        // get the money made
+        // get the money made (before the refunds)
         public double getAmount() {
             return amount;
+        }
+
+        // get the money that was refunded on this day
+        public double getRefunded() {
+            return refunded;
+        }
+
+        // get the money made after the refunds
+        public double getNet() {
+            return amount - refunded;
         }
     }
 
@@ -46,8 +58,12 @@ public class SalesRangeReport {
     private final LocalDate to;
     // how many orders were completed in the range
     private int orderCount;
-    // the total money in the range
+    // the total money in the range (after the refunds are taken out)
     private double totalSales;
+    // how many refunds were given in the range
+    private int refundCount;
+    // the money that was refunded in the range
+    private double refundTotal;
     // the sales of each day (every day in the range is here, even with no sales)
     private final List<DaySales> days = new ArrayList<>();
     // the list of items sold (best sellers first)
@@ -104,7 +120,29 @@ public class SalesRangeReport {
             }
         }
 
+        // take out the refunds that were given in the range (they can be for orders of older dates too)
+        for (Order order : allOrders) {
+            for (Refund refund : order.getRefunds()) {
+                DaySales day = byDay.get(refund.getRefundedAt().toLocalDate());
+                if (day == null) {
+                    continue;
+                }
+                report.refundCount++;
+                report.refundTotal += refund.getTotal();
+                report.totalSales -= refund.getTotal();
+                day.refunded += refund.getTotal();
+                for (Refund.Line refunded : refund.getLines()) {
+                    OrderLine original = order.findLine(refunded.getItemName());
+                    double beforeTax = original == null ? 0 : original.getUnitPrice() * refunded.getQuantity();
+                    byName.computeIfAbsent(refunded.getItemName(), DailySalesReport.ItemSales::new)
+                            .add(-refunded.getQuantity(), -beforeTax);
+                }
+            }
+        }
+
         report.items.addAll(byName.values());
+        // hide the items that were sold and refunded fully in the same range
+        report.items.removeIf(i -> i.getQuantity() == 0 && Math.abs(i.getAmount()) < 0.005);
         // sort the items: most sold first, if same then by name
         report.items.sort((a, b) -> a.getQuantity() != b.getQuantity()
                 ? Integer.compare(b.getQuantity(), a.getQuantity())
@@ -131,6 +169,16 @@ public class SalesRangeReport {
     // get the total sales
     public double getTotalSales() {
         return totalSales;
+    }
+
+    // get how many refunds were given
+    public int getRefundCount() {
+        return refundCount;
+    }
+
+    // get the money that was refunded
+    public double getRefundTotal() {
+        return refundTotal;
     }
 
     // get the average money per order (0 if there is no order)

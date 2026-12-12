@@ -431,8 +431,13 @@ class StaffOrderPanel extends JPanel implements Refreshable {
 
         JButton undo = new JButton("UNDO LAST");
         undo.addActionListener(e -> undoLast());
+        // the refund button opens the refund window (a manager code is needed to finish a refund)
+        JButton refund = new JButton("REFUND");
+        refund.setToolTipText("Refund a paid order (needs a manager code)");
+        refund.addActionListener(e -> openRefund());
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         buttons.add(undo);
+        buttons.add(refund);
         section.add(buttons, BorderLayout.SOUTH);
         return section;
     }
@@ -471,6 +476,12 @@ class StaffOrderPanel extends JPanel implements Refreshable {
         } catch (IllegalStateException ex) {
             Theme.error(this, ex.getMessage());
         }
+    }
+
+    // open the refund window, when it closes we reload the screen and show the result
+    private void openRefund() {
+        new RefundDialog(SwingUtilities.getWindowAncestor(this), service, this::say).setVisible(true);
+        reloadCompleted();
     }
 
     // show a message in the label at the bottom

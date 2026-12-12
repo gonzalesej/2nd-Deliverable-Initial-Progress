@@ -11,6 +11,7 @@ import cafe.model.MenuItem;
 import cafe.model.Order;
 import cafe.model.OrderLine;
 import cafe.model.OrderStatus;
+import cafe.model.Refund;
 import cafe.model.Role;
 import cafe.model.SalesRangeReport;
 import cafe.model.User;
@@ -25,7 +26,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -49,6 +52,14 @@ public class CafeService {
     private final OrderHistoryStack completedStack = new OrderHistoryStack();
     // the list of action logs
     private final List<ActionLog> logs = new ArrayList<>();
+    // the list of every refund that was given (the oldest one is first)
+    private final List<Refund> refunds = new ArrayList<>();
+    // the manager codes (the user id of the manager and the hash of the code, never the real code)
+    private final Map<String, String> managerCodes = new HashMap<>();
+    // if the refunds could not be loaded from the database, this keeps the message (otherwise null)
+    private String refundSetupError;
+    // the id for the next refund
+    private int nextRefundId = 1;
     // the cafe settings
     private AppSettings settings = new AppSettings();
 
@@ -316,6 +327,11 @@ public class CafeService {
 
     // POP: take the newest completed order off the stack and move it back to preparing
     public Order undoLastCompleted() {
+        // an order that has a refund cannot go back to preparing (the money was already given back)
+        Order top = completedStack.peek();
+        if (top != null && !top.getRefunds().isEmpty()) {
+            throw new IllegalStateException("Order #" + top.getId() + " has a refund, so it cannot be undone.");
+        }
         Order last = completedStack.pop();
         if (last == null) {
             throw new IllegalStateException("There are no completed orders to undo.");
@@ -361,6 +377,212 @@ public class CafeService {
     // get how many orders are waiting or being prepared
     public int getActiveQueueCount() {
         return waitingQueue.size() + preparingOrders.size();
+    }
+
+    // ---- refunds ----
+
+    // find the completed orders that still have something to refund
+    // the text can be an order number (like 1003 or #1003), a customer name, or an item (empty shows all)
+    // the newest order is first, and only 100 orders are given so the list stays short
+    public List<Order> findRefundableOrders(String text) {
+        requireRefundPermission();
+        String query = clean(text).toLowerCase().replace("#", "");
+        List<Order> found = new ArrayList<>();
+        for (int i = allOrders.size() - 1; i >= 0 && found.size() < 100; i--) {
+            Order order = allOrders.get(i);
+            if (!order.canBeRefunded()) {
+                continue;
+            }
+            String haystack = (order.getId() + " " + order.getCustomerName() + " " + order.getItemsSummary())
+                    .toLowerCase();
+            if (query.isEmpty() || haystack.contains(query)) {
+                found.add(order);
+            }
+        }
+        return found;
+    }
+
+    // work out how much money will be given back for the chosen quantities (the tax is included)
+    // the map has the item name and how many of it are refunded
+    // it throws an error if the choice is not allowed
+    public double calculateRefundAmount(Order order, Map<String, Integer> quantities) {
+        double total = 0;
+        for (Refund.Line line : buildRefundLines(order, quantities)) {
+            total += line.getAmount();
+        }
+        return total;
+    }
+
+    // ask for a refund of an order that was already paid
+    // the staff asks, but it only goes through if the manager code is right
+    // the refund is saved in the database first, then it is added to the order (so the transaction
+    // history and the reports show it), and a log is made
+    public Refund requestRefund(Order order, Map<String, Integer> quantities, String reason, String managerCode) {
+        requireRefundPermission();
+        if (refundSetupError != null) {
+            throw new IllegalStateException("Refunds are not available because the database has a problem: "
+                    + refundSetupError);
+        }
+        // check the choice and the reason first
+        String why = clean(reason);
+        if (why.length() < 3) {
+            throw new IllegalArgumentException("Write the reason for the refund (at least 3 letters).");
+        }
+        if (why.length() > 255) {
+            throw new IllegalArgumentException("The reason is too long (255 letters at most).");
+        }
+        List<Refund.Line> lines = buildRefundLines(order, quantities);
+
+        // then check the manager code
+        if (!anyManagerHasCode()) {
+            throw new IllegalStateException("No manager code has been set yet. "
+                    + "A manager must set one in the Refunds tab first.");
+        }
+        User manager = findManagerByCode(managerCode);
+        if (manager == null) {
+            log("REFUND_DENIED", "Wrong manager code for a refund of Order #" + order.getId());
+            throw new InvalidManagerCodeException("The manager code is not correct.");
+        }
+
+        // save in the database first, if this fails nothing changes in the app
+        Refund refund = new Refund(nextRefundId, order.getId(), order.getCreatedAt(), lines, why,
+                currentUser.getFullName(), manager.getFullName(), LocalDateTime.now());
+        storage.saveRefund(refund);
+        nextRefundId++;
+        order.addRefund(refund);
+        refunds.add(refund);
+        log("REFUND", "Refund #" + refund.getId() + " for Order #" + order.getId() + " (" + money(refund.getTotal())
+                + ": " + refund.getItemsSummary() + "). Reason: " + why + ". Approved by " + manager.getFullName());
+        return refund;
+    }
+
+    // get all the refunds (the newest one is first)
+    // only the roles that can open the transaction history are allowed
+    public List<Refund> getRefunds() {
+        if (currentUser == null || !currentUser.getRole().canViewTransactionHistory()) {
+            throw new IllegalStateException("You do not have permission to view the refund history.");
+        }
+        List<Refund> copy = new ArrayList<>(refunds);
+        copy.sort(Comparator.comparing(Refund::getRefundedAt).reversed()
+                .thenComparing(Comparator.comparingInt(Refund::getId).reversed()));
+        return copy;
+    }
+
+    // find the order of a refund (null if it is not found)
+    public Order getOrderOfRefund(Refund refund) {
+        for (Order order : allOrders) {
+            if (order.getRefunds().contains(refund)) {
+                return order;
+            }
+        }
+        return null;
+    }
+
+    // check if the manager who is logged in already has a manager code
+    public boolean currentManagerHasCode() {
+        return currentUser != null && managerCodes.containsKey(currentUser.getUserId());
+    }
+
+    // the manager who is logged in sets or changes his manager code (4 to 8 digits)
+    public void setMyManagerCode(String code) {
+        if (currentUser == null || !currentUser.getRole().canApproveRefund()) {
+            throw new IllegalStateException("Only a manager can set a manager code.");
+        }
+        String clean = clean(code);
+        if (!clean.matches("\\d{4,8}")) {
+            throw new IllegalArgumentException("The manager code must be 4 to 8 digits (numbers only).");
+        }
+        // two managers cannot have the same code, or we would not know who approved
+        for (User other : users) {
+            if (other != currentUser && other.getRole().canApproveRefund() && managerCodes.containsKey(other.getUserId())
+                    && managerCodes.get(other.getUserId()).equals(PasswordUtil.hash(other.getUsername(), clean))) {
+                throw new IllegalArgumentException("Choose a different code.");
+            }
+        }
+        storage.saveManagerCode(currentUser.getUserId(), PasswordUtil.hash(currentUser.getUsername(), clean));
+        managerCodes.put(currentUser.getUserId(), PasswordUtil.hash(currentUser.getUsername(), clean));
+        log("MANAGER_CODE", currentUser.getFullName() + " changed the manager code");
+    }
+
+    // stop the user if he is not allowed to ask for a refund
+    private void requireRefundPermission() {
+        if (currentUser == null || !currentUser.getRole().canRequestRefund()) {
+            throw new IllegalStateException("Only the cafe staff can ask for a refund.");
+        }
+    }
+
+    // check if at least one enabled manager has a manager code
+    private boolean anyManagerHasCode() {
+        for (User u : users) {
+            if (u.getRole().canApproveRefund() && u.isEnabled() && managerCodes.containsKey(u.getUserId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // find the enabled manager who owns this code (null if no one has it)
+    private User findManagerByCode(String code) {
+        String attempt = clean(code);
+        if (attempt.isEmpty()) {
+            return null;
+        }
+        for (User u : users) {
+            String saved = managerCodes.get(u.getUserId());
+            if (u.getRole().canApproveRefund() && u.isEnabled() && saved != null
+                    && saved.equals(PasswordUtil.hash(u.getUsername(), attempt))) {
+                return u;
+            }
+        }
+        return null;
+    }
+
+    // make the refund lines from the chosen quantities and check that they are allowed
+    private List<Refund.Line> buildRefundLines(Order order, Map<String, Integer> quantities) {
+        if (order == null || order.getStatus() != OrderStatus.COMPLETED) {
+            throw new IllegalArgumentException("Only completed (paid) orders can be refunded.");
+        }
+        List<Refund.Line> lines = new ArrayList<>();
+        // the quantity that is left to refund after this refund, to know if the order is finished
+        boolean somethingLeft = false;
+        for (OrderLine line : order.getLines()) {
+            int chosen = quantities.getOrDefault(line.getItemName(), 0);
+            int refundable = order.getRefundableQuantity(line);
+            if (chosen < 0) {
+                throw new IllegalArgumentException("The quantity cannot be negative.");
+            }
+            if (chosen > refundable) {
+                throw new IllegalArgumentException("Only " + refundable + " of " + line.getItemName()
+                        + " can still be refunded.");
+            }
+            if (chosen > 0) {
+                // the money for the item plus its tax, in cents
+                double amount = Math.round(line.getUnitPrice() * chosen * (100 + order.getTaxRate())) / 100.0;
+                lines.add(new Refund.Line(line.getItemName(), chosen, amount));
+            }
+            if (refundable - chosen > 0) {
+                somethingLeft = true;
+            }
+        }
+        if (lines.isEmpty()) {
+            throw new IllegalArgumentException("Choose at least one item to refund.");
+        }
+
+        // never give back more than what is left of the paid total
+        // when the last items are refunded, the refunds add up to the exact total that the customer paid
+        double sum = 0;
+        for (Refund.Line line : lines) {
+            sum += line.getAmount();
+        }
+        double remaining = Math.round((order.getTotal() - order.getRefundedAmount()) * 100) / 100.0;
+        double target = somethingLeft ? Math.min(Math.round(sum * 100) / 100.0, remaining) : remaining;
+        double difference = Math.round((target - sum) * 100) / 100.0;
+        if (difference != 0) {
+            Refund.Line last = lines.remove(lines.size() - 1);
+            lines.add(new Refund.Line(last.getItemName(), last.getQuantity(),
+                    Math.round((last.getAmount() + difference) * 100) / 100.0));
+        }
+        return lines;
     }
 
     // ---- reports, settings, and logs ----
@@ -450,6 +672,7 @@ public class CafeService {
         users.addAll(storage.loadUsers());
         menu.addAll(storage.loadMenu());
         allOrders.addAll(storage.loadOrders());
+        loadRefunds();
         settings = storage.loadSettings();
         logs.addAll(storage.loadLogs());
         logs.sort(Comparator.comparing(ActionLog::getTimestamp));
@@ -477,6 +700,30 @@ public class CafeService {
             }
         }
         rebuildStructures();
+    }
+
+    // load the refunds and the manager codes from the database and put each refund on its order
+    // if the database has a problem, the app still starts but refunds are turned off (the message is kept)
+    private void loadRefunds() {
+        try {
+            managerCodes.putAll(storage.loadManagerCodes());
+            for (Refund refund : storage.loadRefunds()) {
+                nextRefundId = Math.max(nextRefundId, refund.getId() + 1);
+                // a refund belongs to the order with the same id AND the same time it was made
+                // (so old refunds never go to a new order after the data folder was deleted)
+                for (Order order : allOrders) {
+                    if (order.getId() == refund.getOrderId()
+                            && order.getCreatedAt().withNano(0).equals(refund.getOrderCreatedAt().withNano(0))) {
+                        order.addRefund(refund);
+                        refunds.add(refund);
+                        break;
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            refundSetupError = e.getCause() != null ? e.getCause().getMessage() : e.getMessage();
+            System.err.println("Refunds are turned off: " + refundSetupError);
+        }
     }
 
     // fill the queue, the preparing list, and the stack again from the saved orders

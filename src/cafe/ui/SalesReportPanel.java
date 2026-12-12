@@ -29,12 +29,13 @@ class SalesReportPanel extends JPanel implements Refreshable {
     private final JLabel revenueLabel = new JLabel("-");
     private final JLabel ordersLabel = new JLabel("-");
     private final JLabel averageLabel = new JLabel("-");
+    private final JLabel refundsLabel = new JLabel("-");
     // the label that tells which dates are shown
     private final JLabel rangeLabel = new JLabel(" ");
     // the table of sales for each day
-    private final DefaultTableModel daysModel = Theme.readOnlyModel("Date", "Orders", "Sales");
+    private final DefaultTableModel daysModel = Theme.readOnlyModel("Date", "Orders", "Sales", "Refunds", "Net Sales");
     // the table of the completed orders (10 rows per page)
-    private final PagedTable ordersTable = new PagedTable(10, "ID", "Completed", "Customer", "Items", "Amount");
+    private final PagedTable ordersTable = new PagedTable(10, "ID", "Completed", "Customer", "Items", "Amount", "Refunded");
     // the table of the items sold
     private final DefaultTableModel itemsModel = Theme.readOnlyModel("Item", "Qty Sold", "Subtotal");
 
@@ -73,10 +74,11 @@ class SalesReportPanel extends JPanel implements Refreshable {
         dateRow.add(month);
 
         // the three number cards
-        JPanel cards = new JPanel(new GridLayout(1, 3, 12, 0));
-        cards.add(Theme.statCard("Total Sales", revenueLabel));
+        JPanel cards = new JPanel(new GridLayout(1, 4, 12, 0));
+        cards.add(Theme.statCard("Net Sales (after refunds)", revenueLabel));
         cards.add(Theme.statCard("Orders Completed", ordersLabel));
         cards.add(Theme.statCard("Average per Order", averageLabel));
+        cards.add(Theme.statCard("Refunds", refundsLabel));
 
         // the text that shows the dates, under the date row
         rangeLabel.setForeground(Color.GRAY);
@@ -91,8 +93,8 @@ class SalesReportPanel extends JPanel implements Refreshable {
 
         // left side: tabs with the sales per day and the list of orders
         JTable daysTable = Theme.createTable(daysModel);
-        Theme.setColumnWidths(daysTable, 200, 80, 120);
-        Theme.setColumnWidths(ordersTable.getTable(), 60, 150, 110, 260, 90);
+        Theme.setColumnWidths(daysTable, 190, 60, 100, 90, 100);
+        Theme.setColumnWidths(ordersTable.getTable(), 60, 150, 100, 220, 80, 80);
         JTabbedPane left = new JTabbedPane();
         left.addTab("Sales per Day", new JScrollPane(daysTable));
         left.addTab("Completed Orders", ordersTable);
@@ -147,6 +149,8 @@ class SalesReportPanel extends JPanel implements Refreshable {
         revenueLabel.setText(Theme.peso(report.getTotalSales()));
         ordersLabel.setText(String.valueOf(report.getOrderCount()));
         averageLabel.setText(Theme.peso(report.getAverageOrder()));
+        refundsLabel.setText(report.getRefundCount() == 0 ? Theme.peso(0)
+                : Theme.peso(report.getRefundTotal()) + " (" + report.getRefundCount() + ")");
         rangeLabel.setText("Showing completed orders from " + from.format(DAY) + " to " + to.format(DAY)
                 + " (" + report.getDays().size() + " day(s)).");
 
@@ -155,7 +159,8 @@ class SalesReportPanel extends JPanel implements Refreshable {
         List<SalesRangeReport.DaySales> days = report.getDays();
         for (int i = days.size() - 1; i >= 0; i--) {
             SalesRangeReport.DaySales d = days.get(i);
-            daysModel.addRow(new Object[]{d.getDate().format(DAY), d.getOrderCount(), Theme.peso(d.getAmount())});
+            daysModel.addRow(new Object[]{d.getDate().format(DAY), d.getOrderCount(), Theme.peso(d.getAmount()),
+                    d.getRefunded() > 0 ? Theme.peso(d.getRefunded()) : "-", Theme.peso(d.getNet())});
         }
 
         // the completed orders (newest first)
@@ -164,7 +169,8 @@ class SalesReportPanel extends JPanel implements Refreshable {
         for (int i = orders.size() - 1; i >= 0; i--) {
             Order o = orders.get(i);
             rows.add(new Object[]{"#" + o.getId(), o.getCompletedAt().format(Theme.DATE_TIME), o.getCustomerName(),
-                    o.getItemsSummary(), Theme.peso(o.getTotal())});
+                    o.getItemsSummary(), Theme.peso(o.getTotal()),
+                    o.getRefundedAmount() > 0 ? Theme.peso(o.getRefundedAmount()) : "-"});
         }
         ordersTable.setRows(rows);
 

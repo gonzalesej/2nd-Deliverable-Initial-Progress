@@ -92,6 +92,10 @@ public class DashboardFrame extends JFrame {
             tabs.addTab("Dashboard", new ManagerDashboardPanel(service));
             tabs.addTab("Sales Report", new SalesReportPanel(service));
             tabs.addTab("Transactions", new TransactionPanel(service));
+            // only the roles that can open the transaction history can see the refunds
+            if (user.getRole().canViewTransactionHistory()) {
+                tabs.addTab("Refunds", new RefundsPanel(service));
+            }
             tabs.addTab("Menu Editor", new MenuEditorPanel(service));
         } else {
             // the tabs for the admin

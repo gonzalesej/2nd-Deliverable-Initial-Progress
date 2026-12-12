@@ -15,6 +15,21 @@ public enum Role {
         this.label = label;
     }
 
+    // only the cafe staff can ask for a refund at the counter
+    public boolean canRequestRefund() {
+        return this == STAFF;
+    }
+
+    // only a manager can approve a refund (with the manager code)
+    public boolean canApproveRefund() {
+        return this == MANAGER;
+    }
+
+    // only the roles that can open the transaction history can see the refunds
+    public boolean canViewTransactionHistory() {
+        return this == MANAGER;
+    }
+
     // get the label text
     public String getLabel() {
         return label;

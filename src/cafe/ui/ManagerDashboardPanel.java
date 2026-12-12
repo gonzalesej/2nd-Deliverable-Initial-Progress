@@ -20,6 +20,7 @@ class ManagerDashboardPanel extends JPanel implements Refreshable {
     private final JLabel revenueLabel = new JLabel("-");
     private final JLabel queueLabel = new JLabel("-");
     private final JLabel completedLabel = new JLabel("-");
+    private final JLabel refundsLabel = new JLabel("-");
     // the chart of the sales per hour
     private final SalesTrendChart chart = new SalesTrendChart();
     // the table model for the items sold
@@ -51,10 +52,11 @@ class ManagerDashboardPanel extends JPanel implements Refreshable {
         dateRow.add(today);
 
         // the three number cards
-        JPanel cards = new JPanel(new GridLayout(1, 3, 12, 0));
-        cards.add(Theme.statCard("Total Revenue", revenueLabel));
+        JPanel cards = new JPanel(new GridLayout(1, 4, 12, 0));
+        cards.add(Theme.statCard("Total Revenue (after refunds)", revenueLabel));
         cards.add(Theme.statCard("Active Queue Count (now)", queueLabel));
         cards.add(Theme.statCard("Orders Completed", completedLabel));
+        cards.add(Theme.statCard("Refunds", refundsLabel));
 
         // top part: the date row and the cards
         JPanel top = new JPanel(new BorderLayout(0, 10));
@@ -64,7 +66,7 @@ class ManagerDashboardPanel extends JPanel implements Refreshable {
 
         // sales trend (left) and items sold (right)
         JPanel chartBox = new JPanel(new BorderLayout());
-        chartBox.setBorder(Theme.titled("Daily Sales Trend (revenue per hour)"));
+        chartBox.setBorder(Theme.titled("Daily Sales Trend (sales per hour, before refunds)"));
         chartBox.add(chart, BorderLayout.CENTER);
 
         JTable itemsTable = Theme.createTable(itemsModel);
@@ -113,6 +115,8 @@ class ManagerDashboardPanel extends JPanel implements Refreshable {
         // update the three numbers and the chart
         revenueLabel.setText(Theme.peso(report.getTotalSales()));
         completedLabel.setText(String.valueOf(report.getOrderCount()));
+        refundsLabel.setText(report.getRefundCount() == 0 ? Theme.peso(0)
+                : Theme.peso(report.getRefundTotal()) + " (" + report.getRefundCount() + ")");
         queueLabel.setText(String.valueOf(service.getActiveQueueCount()));
         chart.setData(report.getHourlyRevenue());
 

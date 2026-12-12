@@ -7,6 +7,7 @@ import cafe.model.MenuItem;
 import cafe.model.Order;
 import cafe.model.OrderLine;
 import cafe.model.OrderStatus;
+import cafe.model.Refund;
 import cafe.model.Role;
 import cafe.model.User;
 
@@ -17,9 +18,13 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 // This class saves and loads the data of the cafe app.
 // It changes the objects into rows of text and writes them to files, and it reads them back.
@@ -181,6 +186,129 @@ final class CafeStorage {
             }
         }
         return out;
+    }
+
+    // ---------- refunds and manager codes (saved in the database) ----------
+
+    // make the refunds table and the manager codes table if they are not there yet
+    // (it is safe to run this many times)
+    private static void createRefundTablesIfMissing(Connection c) throws SQLException {
+        try (Statement st = c.createStatement()) {
+            // one row for each item of a refund (a refund with 2 items has 2 rows with the same refund_id)
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS refunds ("
+                    + "refund_id INT NOT NULL, "
+                    + "order_id INT NOT NULL, "
+                    + "order_created_at DATETIME NOT NULL, "
+                    + "item_name VARCHAR(150) NOT NULL, "
+                    + "quantity INT NOT NULL, "
+                    + "amount DECIMAL(10,2) NOT NULL, "
+                    + "reason VARCHAR(255) NOT NULL, "
+                    + "requested_by VARCHAR(100) NOT NULL, "
+                    + "approved_by VARCHAR(100) NOT NULL, "
+                    + "refunded_at DATETIME NOT NULL, "
+                    + "PRIMARY KEY (refund_id, item_name))");
+            // the manager codes are saved as hashes, never as the real code
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS manager_codes ("
+                    + "user_id VARCHAR(50) NOT NULL PRIMARY KEY, "
+                    + "code_hash VARCHAR(255) NOT NULL)");
+        }
+    }
+
+    // save one refund to the database (all its rows are saved together, or none)
+    // it throws an error if the database could not save it
+    void saveRefund(Refund refund) {
+        String sql = "INSERT INTO refunds (refund_id, order_id, order_created_at, item_name, quantity, amount, "
+                + "reason, requested_by, approved_by, refunded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        try (Connection c = Database.connect()) {
+            createRefundTablesIfMissing(c);
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                for (Refund.Line line : refund.getLines()) {
+                    ps.setInt(1, refund.getId());
+                    ps.setInt(2, refund.getOrderId());
+                    ps.setTimestamp(3, Timestamp.valueOf(refund.getOrderCreatedAt().withNano(0)));
+                    ps.setString(4, line.getItemName());
+                    ps.setInt(5, line.getQuantity());
+                    ps.setBigDecimal(6, java.math.BigDecimal.valueOf(line.getAmount())
+                            .setScale(2, java.math.RoundingMode.HALF_UP));
+                    ps.setString(7, refund.getReason());
+                    ps.setString(8, refund.getRequestedBy());
+                    ps.setString(9, refund.getApprovedBy());
+                    ps.setTimestamp(10, Timestamp.valueOf(refund.getRefundedAt().withNano(0)));
+                    ps.executeUpdate();
+                }
+                c.commit();
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        } catch (Exception e) {
+            System.out.println("Could not save refund: " + e.getMessage());
+            throw new IllegalStateException("Could not save the refund to the database: " + e.getMessage(), e);
+        }
+    }
+
+    // read all the refunds from the database (the rows with the same refund_id become one refund)
+    List<Refund> loadRefunds() {
+        Map<Integer, List<Refund.Line>> lines = new LinkedHashMap<>();
+        Map<Integer, Object[]> heads = new HashMap<>();
+        try (Connection c = Database.connect()) {
+            createRefundTablesIfMissing(c);
+            try (PreparedStatement ps = c.prepareStatement("SELECT * FROM refunds ORDER BY refund_id, item_name");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int id = rs.getInt("refund_id");
+                    lines.computeIfAbsent(id, k -> new ArrayList<>()).add(new Refund.Line(
+                            rs.getString("item_name"), rs.getInt("quantity"), rs.getBigDecimal("amount").doubleValue()));
+                    heads.putIfAbsent(id, new Object[]{rs.getInt("order_id"),
+                            rs.getTimestamp("order_created_at").toLocalDateTime(), rs.getString("reason"),
+                            rs.getString("requested_by"), rs.getString("approved_by"),
+                            rs.getTimestamp("refunded_at").toLocalDateTime()});
+                }
+            }
+        } catch (Exception e) {
+            throw new RuntimeException("Could not load refunds", e);
+        }
+        List<Refund> out = new ArrayList<>();
+        for (Map.Entry<Integer, List<Refund.Line>> entry : lines.entrySet()) {
+            Object[] h = heads.get(entry.getKey());
+            out.add(new Refund(entry.getKey(), (Integer) h[0], (LocalDateTime) h[1], entry.getValue(),
+                    (String) h[2], (String) h[3], (String) h[4], (LocalDateTime) h[5]));
+        }
+        return out;
+    }
+
+    // read the manager codes (user id and hash) from the database
+    Map<String, String> loadManagerCodes() {
+        Map<String, String> out = new HashMap<>();
+        try (Connection c = Database.connect()) {
+            createRefundTablesIfMissing(c);
+            try (PreparedStatement ps = c.prepareStatement("SELECT user_id, code_hash FROM manager_codes");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getString("user_id"), rs.getString("code_hash"));
+                }
+            }
+        } catch (Exception e) {
+            throw new RuntimeException("Could not load manager codes", e);
+        }
+        return out;
+    }
+
+    // save (or replace) the manager code of one manager
+    // it throws an error if the database could not save it
+    void saveManagerCode(String userId, String codeHash) {
+        try (Connection c = Database.connect()) {
+            createRefundTablesIfMissing(c);
+            try (PreparedStatement ps = c.prepareStatement("REPLACE INTO manager_codes (user_id, code_hash) VALUES (?, ?)")) {
+                ps.setString(1, userId);
+                ps.setString(2, codeHash);
+                ps.executeUpdate();
+            }
+        } catch (Exception e) {
+            System.out.println("Could not save manager code: " + e.getMessage());
+            throw new IllegalStateException("Could not save the manager code to the database: " + e.getMessage(), e);
+        }
     }
 
     // ---------- settings ----------

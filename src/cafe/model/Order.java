@@ -1,6 +1,7 @@
 package cafe.model;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 // This class is one order from a customer.
@@ -22,6 +23,8 @@ public class Order {
     private OrderStatus status;
     // when the order was completed (null if not yet)
     private LocalDateTime completedAt;
+    // the refunds that were given for this order (empty if there is none)
+    private final List<Refund> refunds = new ArrayList<>();
 
     // make a new order, it starts as waiting and the time is now
     public Order(int id, String customerName, String staffName, double taxRate, List<OrderLine> lines) {
@@ -122,5 +125,86 @@ public class Order {
             sb.append(line.getQuantity()).append("x ").append(line.getItemName());
         }
         return sb.toString();
+    }
+
+    // ---- refunds ----
+
+    // get the refunds of this order
+    public List<Refund> getRefunds() {
+        return refunds;
+    }
+
+    // add a refund to this order
+    public void addRefund(Refund refund) {
+        refunds.add(refund);
+    }
+
+    // add up all the money that was refunded for this order
+    public double getRefundedAmount() {
+        double total = 0;
+        for (Refund refund : refunds) {
+            total += refund.getTotal();
+        }
+        return total;
+    }
+
+    // the money we kept after the refunds (the total minus the refunded money)
+    public double getNetTotal() {
+        return getTotal() - getRefundedAmount();
+    }
+
+    // how many of this item were already refunded
+    public int getRefundedQuantity(String itemName) {
+        int qty = 0;
+        for (Refund refund : refunds) {
+            for (Refund.Line line : refund.getLines()) {
+                if (line.getItemName().equals(itemName)) {
+                    qty += line.getQuantity();
+                }
+            }
+        }
+        return qty;
+    }
+
+    // how many of this item can still be refunded
+    public int getRefundableQuantity(OrderLine line) {
+        return line.getQuantity() - getRefundedQuantity(line.getItemName());
+    }
+
+    // only completed orders can be refunded, and only if something is left to refund
+    public boolean canBeRefunded() {
+        if (status != OrderStatus.COMPLETED) {
+            return false;
+        }
+        for (OrderLine line : lines) {
+            if (getRefundableQuantity(line) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // true if every item of the order was refunded
+    public boolean isFullyRefunded() {
+        return !refunds.isEmpty() && !canBeRefunded();
+    }
+
+    // find the line of an item by name (null if not found)
+    public OrderLine findLine(String itemName) {
+        for (OrderLine line : lines) {
+            if (line.getItemName().equals(itemName)) {
+                return line;
+            }
+        }
+        return null;
+    }
+
+    // the text we show as the status in the lists
+    // it says "Refunded" or "Partial Refund" when the order has refunds
+    public String getStatusLabel() {
+        if (refunds.isEmpty()) {
+            return status.getLabel();
+        }
+        return isFullyRefunded() ? "Refunded" : "Partial Refund";
     }
 }
