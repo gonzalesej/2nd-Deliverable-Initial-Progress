@@ -28,7 +28,8 @@ class SidebarPanel extends JPanel {
         sidebar.setBorder(Theme.pad(8));
         sidebar.setPreferredSize(new Dimension(180, 0));
         sidebar.add(menu, BorderLayout.NORTH);
-        timeLabel.setForeground(Color.WHITE);
+        timeLabel.setForeground(new Color(0x81C784)); // light green, easy to read on brown
+        timeLabel.setFont(timeLabel.getFont().deriveFont(Font.BOLD));
         timeLabel.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
         sidebar.add(timeLabel, BorderLayout.SOUTH);
 
