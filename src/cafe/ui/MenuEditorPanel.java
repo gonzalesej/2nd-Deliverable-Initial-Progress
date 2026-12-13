@@ -61,7 +61,9 @@ class MenuEditorPanel extends JPanel implements Refreshable {
         button.setFocusPainted(false);
         button.addActionListener(e -> {
             categoryFilter = category;
+            long start = System.nanoTime();
             refresh();
+            ExecTime.show(this, "Menu filter", start);
         });
         group.add(button);
         row.add(button);

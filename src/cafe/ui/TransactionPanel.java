@@ -47,11 +47,11 @@ class TransactionPanel extends JPanel implements Refreshable {
 
         // second row: the date filter with the two calendars and quick buttons
         JButton today = new JButton("Today");
-        today.addActionListener(e -> setRange(LocalDate.now(), LocalDate.now()));
+        today.addActionListener(e -> setRange("Today", LocalDate.now(), LocalDate.now()));
         JButton week = new JButton("Last 7 Days");
-        week.addActionListener(e -> setRange(LocalDate.now().minusDays(6), LocalDate.now()));
+        week.addActionListener(e -> setRange("Last 7 Days", LocalDate.now().minusDays(6), LocalDate.now()));
         JButton month = new JButton("This Month");
-        month.addActionListener(e -> setRange(LocalDate.now().withDayOfMonth(1), LocalDate.now()));
+        month.addActionListener(e -> setRange("This Month", LocalDate.now().withDayOfMonth(1), LocalDate.now()));
         JPanel dateRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         dateRow.add(useDates);
         dateRow.add(new JLabel("From:"));
@@ -72,24 +72,36 @@ class TransactionPanel extends JPanel implements Refreshable {
         add(paged, BorderLayout.CENTER);
 
         // search again every time the text, the check box, or a date changes
-        Theme.onChange(searchField, this::refresh);
-        useDates.addActionListener(e -> refresh());
-        fromPicker.onChange(this::refresh);
-        toPicker.onChange(this::refresh);
+        Theme.onChange(searchField, () -> timedRefresh("Search"));
+        useDates.addActionListener(e -> timedRefresh(useDates.isSelected() ? "Filter by date" : "Show all"));
+        fromPicker.onChange(() -> timedRefresh("Filter by date"));
+        toPicker.onChange(() -> timedRefresh("Filter by date"));
         refresh();
     }
 
     // change both calendars, turn the date filter on, and show the orders
-    private void setRange(LocalDate from, LocalDate to) {
+    private void setRange(String action, LocalDate from, LocalDate to) {
         useDates.setSelected(true);
         // we change the dates without the listener running twice
         fromPicker.onChange(null);
         toPicker.onChange(null);
         fromPicker.setDate(from);
         toPicker.setDate(to);
-        fromPicker.onChange(this::refresh);
-        toPicker.onChange(this::refresh);
+        fromPicker.onChange(() -> timedRefresh("Filter by date"));
+        toPicker.onChange(() -> timedRefresh("Filter by date"));
+        timedRefresh(action);
+    }
+
+    // reload the orders and show how long it took
+    private void timedRefresh(String action) {
+        // read the typed dates first, so an error message is not counted in the time
+        if (useDates.isSelected()) {
+            fromPicker.getDate();
+            toPicker.getDate();
+        }
+        long start = System.nanoTime();
         refresh();
+        ExecTime.show(this, action, start);
     }
 
     // reload the orders and show only the ones that match the search text and the dates

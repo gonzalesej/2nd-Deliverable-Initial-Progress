@@ -241,7 +241,7 @@ class UserAccountsPanel extends JPanel implements Refreshable {
     // the order is the same as the checkboxes: record, queue, menu, reports, users/settings
     private static boolean[] permissionsFor(Role role) {
         if (role == Role.ADMIN) {
-            return new boolean[]{false, false, false, false, true};
+            return new boolean[]{true, true, true, true, true};
         }
         if (role == Role.MANAGER) {
             return new boolean[]{false, false, true, true, false};

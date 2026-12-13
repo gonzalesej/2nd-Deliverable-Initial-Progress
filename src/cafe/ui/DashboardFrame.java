@@ -37,7 +37,8 @@ public class DashboardFrame extends JFrame {
         clock.start();
 
         setSize(1280, 800);
-        setMinimumSize(new Dimension(1100, 680));
+        // the admin has the menu on the left and the order screen, so it needs a wider window
+        setMinimumSize(new Dimension(user.getRole() == Role.ADMIN ? 1280 : 1100, 680));
         setLocationRelativeTo(null);
     }
 
@@ -85,32 +86,27 @@ public class DashboardFrame extends JFrame {
         if (user.getRole() == Role.STAFF) {
             return new StaffOrderPanel(service);
         }
-        // manager and admin see tabs
-        JTabbedPane tabs = new JTabbedPane();
-        if (user.getRole() == Role.MANAGER) {
-            // the tabs for the manager
-            tabs.addTab("Dashboard", new ManagerDashboardPanel(service));
-            tabs.addTab("Sales Report", new SalesReportPanel(service));
-            tabs.addTab("Transactions", new TransactionPanel(service));
-            // only the roles that can open the transaction history can see the refunds
-            if (user.getRole().canViewTransactionHistory()) {
-                tabs.addTab("Refunds", new RefundsPanel(service));
-            }
-            tabs.addTab("Menu Editor", new MenuEditorPanel(service));
-        } else {
-            // the tabs for the admin
-            tabs.addTab("User Accounts", new UserAccountsPanel(service));
-            tabs.addTab("System Logs", new SystemLogsPanel(service));
-            tabs.addTab("Settings", new SettingsPanel(service));
+        // manager and admin see a menu on the left side
+        SidebarPanel pages = new SidebarPanel();
+        pages.addPage("Dashboard", new ManagerDashboardPanel(service));
+        // the admin can also take orders like the staff
+        if (user.getRole() == Role.ADMIN) {
+            pages.addPage("Orders (POS)", new StaffOrderPanel(service));
         }
-        // reload a screen's data each time its tab is opened
-        tabs.addChangeListener(e -> {
-            Component selected = tabs.getSelectedComponent();
-            if (selected instanceof Refreshable) {
-                ((Refreshable) selected).refresh();
-            }
-        });
-        return tabs;
+        pages.addPage("Sales Report", new SalesReportPanel(service));
+        pages.addPage("Transactions", new TransactionPanel(service));
+        // only the roles that can open the transaction history can see the refunds
+        if (user.getRole().canViewTransactionHistory()) {
+            pages.addPage("Refunds", new RefundsPanel(service));
+        }
+        pages.addPage("Menu Editor", new MenuEditorPanel(service));
+        // these pages are for the admin only
+        if (user.getRole() == Role.ADMIN) {
+            pages.addPage("User Accounts", new UserAccountsPanel(service));
+            pages.addPage("System Logs", new SystemLogsPanel(service));
+            pages.addPage("Settings", new SettingsPanel(service));
+        }
+        return pages;
     }
 
     // update the shift label and the clock label (runs every second)

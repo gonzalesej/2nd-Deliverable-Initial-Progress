@@ -51,13 +51,13 @@ class SalesReportPanel extends JPanel implements Refreshable {
 
         // the buttons
         JButton show = new JButton("Show Sales");
-        show.addActionListener(e -> showReport());
+        show.addActionListener(e -> timedReport("Show Sales"));
         JButton today = new JButton("Today");
-        today.addActionListener(e -> setRange(LocalDate.now(), LocalDate.now()));
+        today.addActionListener(e -> setRange("Today", LocalDate.now(), LocalDate.now()));
         JButton week = new JButton("Last 7 Days");
-        week.addActionListener(e -> setRange(LocalDate.now().minusDays(6), LocalDate.now()));
+        week.addActionListener(e -> setRange("Last 7 Days", LocalDate.now().minusDays(6), LocalDate.now()));
         JButton month = new JButton("This Month");
-        month.addActionListener(e -> setRange(LocalDate.now().withDayOfMonth(1), LocalDate.now()));
+        month.addActionListener(e -> setRange("This Month", LocalDate.now().withDayOfMonth(1), LocalDate.now()));
 
         // the row with the title, the calendars, and the buttons
         JPanel dateRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
@@ -125,10 +125,20 @@ class SalesReportPanel extends JPanel implements Refreshable {
     }
 
     // change both calendars and show the report
-    private void setRange(LocalDate from, LocalDate to) {
+    private void setRange(String action, LocalDate from, LocalDate to) {
         fromPicker.setDate(from);
         toPicker.setDate(to);
+        timedReport(action);
+    }
+
+    // show the report and how long it took
+    private void timedReport(String action) {
+        // read the typed dates first, so an error message is not counted in the time
+        fromPicker.getDate();
+        toPicker.getDate();
+        long start = System.nanoTime();
         showReport();
+        ExecTime.show(this, action, start);
     }
 
     // read the two dates and show the report

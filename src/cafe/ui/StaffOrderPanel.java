@@ -126,7 +126,9 @@ class StaffOrderPanel extends JPanel implements Refreshable {
         button.setFocusPainted(false);
         button.addActionListener(e -> {
             categoryFilter = category;
+            long start = System.nanoTime();
             reloadMenu();
+            ExecTime.show(this, "Menu filter", start);
         });
         group.add(button);
         row.add(button);
@@ -267,6 +269,7 @@ class StaffOrderPanel extends JPanel implements Refreshable {
     // ENQUEUE: the order goes to the back of the waiting queue
     private void enqueueOrder() {
         try {
+            long start = System.nanoTime();
             Order order = service.placeOrder(customerField.getText(), currentLines);
             // the new order is last, so its position is the size of the queue
             int position = service.getWaitingOrders().size();
@@ -275,6 +278,7 @@ class StaffOrderPanel extends JPanel implements Refreshable {
             reloadOrder();
             reloadQueue();
             say("Order #" + order.getId() + " enqueued at position " + position + ".");
+            ExecTime.show(this, "Checkout (enqueue)", start);
         } catch (IllegalArgumentException ex) {
             Theme.error(this, ex.getMessage());
         }
@@ -364,9 +368,11 @@ class StaffOrderPanel extends JPanel implements Refreshable {
     // DEQUEUE: only the first waiting order can be taken
     private void dequeueNext() {
         try {
+            long start = System.nanoTime();
             Order order = service.dequeueNext();
             reloadQueue();
             say("Order #" + order.getId() + " (" + order.getCustomerName() + ") is now being prepared.");
+            ExecTime.show(this, "Preparing (dequeue)", start);
         } catch (IllegalStateException ex) {
             Theme.info(this, ex.getMessage());
         }
@@ -380,10 +386,12 @@ class StaffOrderPanel extends JPanel implements Refreshable {
             return;
         }
         try {
+            long start = System.nanoTime();
             service.completeOrder(order);
             reloadQueue();
             reloadCompleted();
             say("Order #" + order.getId() + " completed.");
+            ExecTime.show(this, "Mark Complete (push)", start);
         } catch (IllegalStateException ex) {
             Theme.info(this, "Only PREPARING orders can be completed. "
                     + "Use DEQUEUE NEXT to start the next waiting order.");
@@ -406,9 +414,11 @@ class StaffOrderPanel extends JPanel implements Refreshable {
             return;
         }
         try {
+            long start = System.nanoTime();
             service.cancelOrder(order);
             reloadQueue();
             say("Order #" + order.getId() + " was cancelled.");
+            ExecTime.show(this, "Cancel order", start);
         } catch (IllegalStateException ex) {
             Theme.error(this, ex.getMessage());
         }
@@ -469,10 +479,12 @@ class StaffOrderPanel extends JPanel implements Refreshable {
             return;
         }
         try {
+            long start = System.nanoTime();
             service.undoLastCompleted();
             reloadQueue();
             reloadCompleted();
             say("Order #" + top.getId() + " moved back to Preparing.");
+            ExecTime.show(this, "Undo Last (pop)", start);
         } catch (IllegalStateException ex) {
             Theme.error(this, ex.getMessage());
         }
@@ -482,6 +494,12 @@ class StaffOrderPanel extends JPanel implements Refreshable {
     private void openRefund() {
         new RefundDialog(SwingUtilities.getWindowAncestor(this), service, this::say).setVisible(true);
         reloadCompleted();
+    }
+
+    // add the execution time after the message at the bottom (used when there is no left menu)
+    void showTime(String action, String time) {
+        String message = statusLabel.getText().split("Execution time")[0].trim();
+        statusLabel.setText(message + "   Execution time - " + action + ": " + time);
     }
 
     // show a message in the label at the bottom
